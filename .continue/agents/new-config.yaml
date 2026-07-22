@@ -1,0 +1,20 @@
+name: Main Config
+version: 1.0.0
+schema: v1
+models:
+  - name: Claude 3.5 Sonnet (Straico)
+    provider: openai
+    model: anthropic/claude-3-5-sonnet
+    apiBase: http://localhost:8000/v1
+    apiKey: ignore-this-key
+    roles:
+      - chat
+      - edit
+  - name: GPT-4o (Straico)
+    provider: openai
+    model: openai/gpt-4o
+    apiBase: http://localhost:8000/v1
+    apiKey: ignore-this-key
+    roles:
+      - chat
+      - edit

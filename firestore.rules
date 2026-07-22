@@ -1,0 +1,157 @@
+rules_version = '2';
+
+// Mirrors docs/FIRESTORE_SCHEMA.md and SessionProvider.canEdit() in lib/providers/session_provider.dart:
+//   - admin:   read-only everywhere.
+//   - advisor: full read/write on their own subcollections, never leaderNotes.
+//   - manager: full read/write on their own subcollections; read-only on a
+//              managed advisor's data except leaderNotes on matrixWeeks.
+// Role/agencyId/managerUid are admin-provisioned only, EXCEPT an advisor may
+// self-provision their own users/{uid} doc on signup (no approval queue) —
+// see RegistrationScreen/SessionProvider.register(). Manager accounts still
+// require admin approval via pending_approvals.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function myUid() {
+      return request.auth.uid;
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(myUid())).data;
+    }
+
+    function myRole() {
+      return isSignedIn() ? myProfile().role : null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && myRole() == 'admin';
+    }
+
+    function isManager() {
+      return isSignedIn() && myRole() == 'manager';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && myUid() == uid;
+    }
+
+    // True when the signed-in user is a manager whose managerUid matches the
+    // target advisor's profile — i.e. this is one of "their" team members.
+    function managesUser(uid) {
+      return isManager() &&
+        get(/databases/$(database)/documents/users/$(uid)).data.managerUid == myUid();
+    }
+
+    function canWriteOwnData(uid) {
+      return isOwner(uid) && myRole() != 'admin';
+    }
+
+    function onlyChangedLeaderNotes() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leaderNotes', 'updatedAt']);
+    }
+
+    match /users/{uid} {
+      // Deliberately not managesUser(uid) here: `resource` in this match
+      // block already IS the target user doc, so checking
+      // resource.data.managerUid directly avoids a redundant get() on the
+      // very document being evaluated — which matters for watchTeam's list
+      // query (SessionProvider), where a self-referential get() per
+      // candidate document has been observed to fail unpredictably.
+      allow read: if isOwner(uid) || isAdmin() || (isManager() && resource.data.managerUid == myUid());
+      // Profiles are provisioned by an admin — either out-of-band (Firebase
+      // console, for the first admin account) or in-app via
+      // AdminDashboardScreen after reviewing a pending_approvals request —
+      // OR self-provisioned by a brand-new advisor at signup, skipping the
+      // approval queue entirely. Self-provisioning is restricted to the
+      // 'advisor' role with no manager assigned yet; managers still require
+      // admin approval.
+      //
+      // isOwner(uid) is checked FIRST and deliberately never calls get() —
+      // during a brand-new advisor's self-signup, uid == myUid() and
+      // users/{uid} doesn't exist yet, so isAdmin()'s get() on that same
+      // not-yet-created doc would throw. Putting isOwner first lets that
+      // branch resolve (and short-circuit past isAdmin()) without ever
+      // evaluating the erroring call.
+      allow create: if (isOwner(uid) &&
+          request.resource.data.uid == uid &&
+          request.resource.data.role == 'advisor' &&
+          request.resource.data.managerUid == null &&
+          request.resource.data.active == true) ||
+        (isAdmin() &&
+          request.resource.data.uid == uid &&
+          request.resource.data.role in ['manager', 'advisor', 'admin'] &&
+          request.resource.data.active == true);
+      // A signed-in user may only touch their own display name — role,
+      // agencyId, managerUid, and active are admin-only fields.
+      allow update: if isOwner(uid) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['username', 'updatedAt']);
+      allow delete: if false;
+
+      match /prospects/{docId} {
+        allow read: if isOwner(uid) || isAdmin() || managesUser(uid);
+        allow create, update, delete: if canWriteOwnData(uid);
+      }
+
+      match /policies/{docId} {
+        allow read: if isOwner(uid) || isAdmin() || managesUser(uid);
+        allow create, update, delete: if canWriteOwnData(uid);
+      }
+
+      match /followUps/{docId} {
+        allow read: if isOwner(uid) || isAdmin() || managesUser(uid);
+        allow create, update, delete: if canWriteOwnData(uid);
+      }
+
+      match /meetingLogs/{docId} {
+        allow read: if isOwner(uid) || isAdmin() || managesUser(uid);
+        allow create, update, delete: if canWriteOwnData(uid);
+      }
+
+      match /plannerWeeks/{weekId} {
+        allow read: if isOwner(uid) || isAdmin() || managesUser(uid);
+        allow create, update: if canWriteOwnData(uid);
+        allow delete: if false;
+      }
+
+      match /matrixWeeks/{weekId} {
+        allow read: if isOwner(uid) || isAdmin() || managesUser(uid);
+        allow create: if canWriteOwnData(uid);
+        // Owner can change anything; a managing manager may only touch leaderNotes.
+        allow update: if canWriteOwnData(uid) || (managesUser(uid) && onlyChangedLeaderNotes());
+        allow delete: if false;
+      }
+
+      match /settings/{docId} {
+        allow read: if isOwner(uid) || isAdmin() || managesUser(uid);
+        allow create, update: if canWriteOwnData(uid);
+        allow delete: if false;
+      }
+    }
+
+    // Doc ID = requester's Firebase Auth uid. Spark-plan stand-in for a
+    // verification-email flow: self-registration (RegistrationScreen) writes
+    // its own 'pending' request; only an admin may transition its status
+    // (AdminDashboardScreen's Approve/Reject).
+    match /pending_approvals/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) &&
+        request.resource.data.uid == uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.requestedRole in ['manager', 'advisor'];
+      allow update: if isAdmin() &&
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'managerUid', 'reviewNote', 'reviewedAt', 'reviewedBy']);
+      allow delete: if false;
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

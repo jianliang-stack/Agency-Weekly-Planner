@@ -1,0 +1,76 @@
+name: asm_success_planner
+description: "ASM Success Planner - Flutter Web migration with Firebase backend and RBAC."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+
+  # --- Firebase ---
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  # Uncomment when Cloud Functions are introduced (e.g. server-side role provisioning):
+  # cloud_functions: ^5.1.3
+  # Recommended for production to stop unauthorized clients from hitting Firestore directly:
+  # firebase_app_check: ^0.3.1+7
+
+  # --- State Management ---
+  provider: ^6.1.2
+
+  # --- Routing (deep-linkable tabs + centralized RBAC redirect guard) ---
+  go_router: ^14.6.1
+
+  # --- Charts (Chart.js replacement) ---
+  fl_chart: ^0.69.0
+
+  # --- Reporting: CSV export ---
+  csv: ^6.0.0
+  # Mobile/desktop report export & print — avoids raw external-storage
+  # permissions by writing to the app's own temp dir and handing off to the
+  # OS share sheet. Only reachable via the dart.library.io conditional export
+  # branch in lib/services/export_service.dart; web keeps using dart:html.
+  path_provider: ^2.1.5
+  share_plus: ^10.1.4
+
+  # --- Utilities ---
+  intl: ^0.19.0            # week/date formatting, replicates getWeekDateRange()
+  collection: ^1.18.0       # groupBy / firstWhereOrNull helpers used in report builders
+  equatable: ^2.0.5         # value equality for models in ChangeNotifier diffing
+  uuid: ^4.5.1              # local temp IDs before Firestore assigns a doc ID
+
+  # --- Advisor Dashboard: meeting check-in photo attachment slots ---
+  # Local pick + preview only (see MeetingLogModel doc comment) — wiring
+  # actual uploads needs firebase_storage too, which requires the Blaze plan.
+  image_picker: ^1.1.2
+
+  # --- Advisor Dashboard: Google Calendar integration ---
+  # Needs a Google Cloud Console OAuth client ID pasted into
+  # lib/services/calendar_conflict_service.dart (and web/index.html's
+  # google-signin-client_id meta tag) before "Connect Google Calendar"
+  # will work — see that file's header comment for the exact steps.
+  googleapis: ^13.2.0
+  google_sign_in: ^6.2.1
+  http: ^1.2.0
+
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  # Dev-only visual test harness (lib/dev_harness.dart) — lets screens render
+  # against in-memory fake Firebase instead of needing real login credentials.
+  fake_cloud_firestore: ^3.1.0
+  firebase_auth_mocks: ^0.14.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - media/ASM LOGO.png

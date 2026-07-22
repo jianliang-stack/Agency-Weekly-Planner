@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASM Success Planner - RBAC Enabled</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #0f172a;
+            --accent: #3b82f6;
+            --surface: #ffffff;
+            --background: #f1f5f9;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+            --success: #1ac957;
+            --success-text: #166534;
+            --warning: #fef08a; 
+            --danger: #fee2e2;
+            --danger-text: #991b1b;
+        }
+
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        
+        body { margin: 0; padding: 0; background-color: var(--background); color: var(--text-main); height: 100vh; overflow: hidden; display: flex; }
+
+        /* Login Screen Overlay */
+        #loginOverlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.9); display: flex; align-items: center; justify-content: center;
+            z-index: 1000; backdrop-filter: blur(5px);
+        }
+        .login-box {
+            background: var(--surface); padding: 40px; border-radius: 12px;
+            width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); text-align: center;
+        }
+        .login-box h2 { color: var(--primary); margin-top: 0; margin-bottom: 25px; }
+        
+        /* App Layout */
+        .sidebar {
+            width: 260px; background: var(--surface); border-right: 1px solid var(--border);
+            display: flex; flex-direction: column; padding: 20px 0; z-index: 10;
+        }
+        .sidebar h2 { padding: 0 20px; color: var(--accent); font-size: 1.2rem; }
+        .nav-btn {
+            background: none; border: none; padding: 15px 20px; text-align: left;
+            font-size: 1rem; cursor: pointer; color: var(--text-main); transition: 0.2s;
+        }
+        .nav-btn:hover { background: var(--background); }
+        .nav-btn.active { background: #eff6ff; color: var(--accent); border-right: 4px solid var(--accent); font-weight: bold; }
+        .role-badge { margin: 20px; padding: 10px; background: #e0e7ff; color: #3730a3; border-radius: 6px; text-align: left; font-size: 0.85rem;}
+
+        #managerTools { display: none; margin: 0 20px 15px 20px; padding: 15px; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; }
+
+        .content { flex: 1; padding: 30px; overflow-y: auto; height: 100vh; position: relative; }
+        .module { display: none; }
+        .module.active { display: block; }
+
+        .card { background: var(--surface); padding: 25px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 25px; box-shadow: 0 2px 5px rgba(0,0,0,0.02); }
+        .grid { display: grid; gap: 15px; }
+        .grid-2 { grid-template-columns: repeat(2, 1fr); }
+        .grid-3 { grid-template-columns: repeat(3, 1fr); }
+        .grid-4 { grid-template-columns: repeat(4, 1fr); }
+        
+        .form-group { display: flex; flex-direction: column; margin-bottom: 12px; }
+        .form-group label { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
+        input, select, textarea { padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.9rem; outline: none; }
+        input:focus, select:focus { border-color: var(--accent); }
+        input[disabled], select[disabled], textarea[disabled], button[disabled] { opacity: 0.6; cursor: not-allowed; background: #f8fafc; }
+
+        .btn { background: var(--accent); color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; transition: 0.2s; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+        .btn:hover:not([disabled]) { background: #2563eb; }
+        .btn-icon { padding: 8px; width: 38px; height: 38px; border-radius: 6px; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 0.9rem; }
+        th, td { padding: 12px 10px; text-align: center; border-bottom: 1px solid var(--border); }
+        th { background: #f8fafc; font-weight: 600; color: var(--text-muted); }
+        
+        .row-high-potential { background-color: var(--warning); }
+
+        .matrix-input { width: 50px; text-align: center; padding: 5px; }
+        .day-total { font-weight: bold; padding: 5px 10px; border-radius: 12px; }
+        .points-green { background: var(--success); color: var(--success-text); }
+        .points-red { background: var(--danger); color: var(--danger-text); }
+
+        .stat-card { text-align: center; padding: 10px; background: #f8fafc; border-radius: 8px; border: 1px solid var(--border); display: flex; flex-direction: column; justify-content: center; align-items: center;}
+        .stat-value { font-size: 1.8rem; font-weight: bold; color: var(--primary); margin-top: 5px; }
+
+        .chart-container { position: relative; height: 220px; width: 100%; }
+        .equal-height-card { display: flex; flex-direction: column; height: 100%; justify-content: flex-start; margin-bottom: 0 !important; }
+
+        /* Planner Day Tabs & Inputs */
+        .day-tabs { display: flex; gap: 10px; align-items: center; overflow-x: auto; flex: 1; }
+        .day-tab-btn { background: none; border: none; padding: 10px 20px; font-size: 1rem; cursor: pointer; color: var(--text-muted); font-weight: bold; border-radius: 6px; white-space: nowrap; }
+        .day-tab-btn.active { background: var(--accent); color: white; }
+        
+        /* Fixed Planner Row Grid (Removed individual save icons) */
+        .planner-row { display: grid; grid-template-columns: 100px 180px 1fr; gap: 15px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+        .planner-row:last-child { border-bottom: none; }
+        .time-label { font-weight: bold; color: var(--text-main); }
+        
+        .save-success { background-color: var(--success) !important; color: var(--success-text) !important; transition: 0.3s; }
+        .flex-between { display: flex; justify-content: space-between; align-items: center; }
+
+        /* Modal Styles */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 2000; backdrop-filter: blur(2px); }
+        .modal-content { background: var(--surface); padding: 30px; border-radius: 12px; width: 600px; max-width: 90%; max-height: 80vh; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,0.2); display: flex; flex-direction: column; }
+    </style>
+</head>
+<body>
+
+    <!-- Login / RBAC Overlay -->
+    <div id="loginOverlay">
+        <div class="login-box">
+            <h2>ASM Success Planner</h2>
+            <form id="loginForm" onsubmit="handleLogin(event)">
+                <div class="form-group" style="text-align: left;">
+                    <label>Agency</label>
+                    <select id="loginAgency" required>
+                        <option value="" disabled selected>Select Agency...</option>
+                        <option value="ASM">ASM</option>
+                        <option value="Agency A">Agency A</option>
+                        <option value="Agency B">Agency B</option>
+                    </select>
+                </div>
+                <div class="form-group" style="text-align: left;">
+                    <label>Select Role</label>
+                    <select id="loginRole" required>
+                        <option value="" disabled selected>Select Role...</option>
+                        <option value="manager">Manager (Full Access / View Team)</option>
+                        <option value="advisor">Advisor (Standard User)</option>
+                        <option value="admin">Admin (Read-Only Viewer)</option>
+                    </select>
+                </div>
+                <div class="form-group" style="text-align: left;">
+                    <label>Username</label>
+                    <input type="text" id="loginUsername" placeholder="Enter username..." required>
+                </div>
+                <div class="form-group" style="text-align: left;">
+                    <label>Password</label>
+                    <input type="password" id="loginPassword" placeholder="Enter password..." required>
+                </div>
+                <button type="submit" class="btn" style="width: 100%; margin-top: 10px;">Login</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Global Modular Report Modal -->
+    <div id="reportModal" class="modal-overlay">
+        <div class="modal-content">
+            <h2 id="reportTitle" style="margin-top: 0; color: var(--primary); border-bottom: 2px solid var(--border); padding-bottom: 10px;">Report View</h2>
+            <div id="reportBody" style="margin-bottom: 25px; line-height: 1.6; font-size: 0.95rem; flex: 1;"></div>
+            
+            <div style="display: flex; gap: 10px; margin-top: auto; border-top: 1px solid var(--border); padding-top: 15px;">
+                <button class="btn btn-icon" id="printReportBtn" title="Print Report" style="background: var(--surface); color: var(--primary); border: 1px solid var(--border);">
+                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                </button>
+                <button class="btn btn-icon" id="exportReportBtn" title="Export to Excel (CSV)" style="background: var(--surface); color: var(--success-text); border: 1px solid var(--success);">
+                    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </button>
+                <button class="btn" onclick="document.getElementById('reportModal').style.display='none'" style="flex: 1;">Close Report</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+        <h2>ASM Success Planner</h2>
+        
+        <div class="role-badge" id="displayRole">
+            <strong>Agency:</strong> <span id="lblAgency">-</span><br>
+            <strong>User:</strong> <span id="lblUser">-</span><br>
+            <strong>Role:</strong> <span id="lblRole">-</span>
+        </div>
+
+        <div id="managerTools">
+            <label style="font-size: 0.8rem; font-weight: bold; color: var(--accent);">TEAM VIEW (MANAGER)</label>
+            <select id="mockUserSelect" style="width: 100%; margin-top: 5px; padding: 6px; font-size: 0.85rem;" onchange="loadMockUser(this.value)">
+                <option value="self">My Planner</option>
+                <option value="adv1">Advisor: John Doe</option>
+                <option value="adv2">Advisor: Jane Smith</option>
+            </select>
+        </div>
+
+        <button class="nav-btn active" onclick="switchTab('mod1')">1. Project 100</button>
+        <button class="nav-btn" onclick="switchTab('mod_planner')">2. Daily Schedule</button>
+        <button class="nav-btn" onclick="switchTab('mod2')">3. Weekly Matrix</button>
+        <button class="nav-btn" onclick="switchTab('mod3')">4. Monthly Dash</button>
+        <button class="nav-btn" onclick="logout()" style="margin-top: auto; color: var(--danger-text);">Logout</button>
+    </div>
+
+    <!-- Main Content -->
+    <div class="content">
+
+        <!-- MODULE 1: Project 100 -->
+        <div id="mod1" class="module active">
+            <h2>Project 100 (Prospects)</h2>
+            <div class="card" id="prospectEntryCard">
+                <h3>Add New Prospect</h3>
+                <form id="prospectForm" class="grid grid-4" onsubmit="addProspect(event)">
+                    <div class="form-group"><label>Title</label><select id="p_title"><option>Mr.</option><option>Ms.</option><option>Mrs.</option><option>Dr.</option><option>Prof.</option></select></div>
+                    <div class="form-group"><label>Name</label><input type="text" id="p_name" required></div>
+                    <div class="form-group"><label>Country Code</label><select id="p_code"><option value="+60">+60 (MY)</option><option value="+65">+65 (SG)</option><option value="+1">+1 (US)</option></select></div>
+                    <div class="form-group"><label>Telephone</label><input type="text" id="p_tel" required></div>
+                    <div class="form-group"><label>Source of Name</label><input type="text" id="p_source"></div>
+                    <div class="form-group"><label>Age Range</label><select id="p_age"><option>18-25</option><option>26-35</option><option>36-45</option><option>46+</option></select></div>
+                    <div class="form-group"><label>Marital Status</label><select id="p_marital"><option>Single</option><option>Married</option><option>Divorced</option></select></div>
+                    <div class="form-group"><label>Occupation</label><input type="text" id="p_occ"></div>
+                    <div class="form-group"><label>Annual Income (RM)</label><input type="number" id="p_income"></div>
+                    <div class="form-group"><label>How Long Known</label><select id="p_known"><option>< 1 Year</option><option>1 - 3 Years</option><option>3 - 5 Years</option><option>> 5 Years</option></select></div>
+                    <div class="form-group"><label>Closeness</label><select id="p_close"><option>A - Very Close</option><option>B - Moderate</option><option>C - Acquaintance</option></select></div>
+                    <div class="form-group"><label>Potential</label><select id="p_potential"><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option></select></div>
+                    <div class="form-group" style="grid-column: span 4; align-items: flex-end;"><button type="submit" class="btn">Add Prospect</button></div>
+                </form>
+            </div>
+            <div class="card">
+                <div class="flex-between" style="margin-bottom: 15px;">
+                    <h3 style="margin: 0;">Prospect Registry</h3>
+                    <button class="btn btn-icon" style="width: auto; padding: 10px 20px;" onclick="triggerReport('prospects')" title="View Report">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                        <span>Report</span>
+                    </button>
+                </div>
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>No.</th><th>Name</th><th>Tel</th><th>Source</th><th>Age</th>
+                                <th>Status</th><th>Occ.</th><th>Income</th><th>Known</th><th>Closeness</th><th>Potential</th>
+                            </tr>
+                        </thead>
+                        <tbody id="prospectTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODULE 2: Daily Schedule Planner -->
+        <div id="mod_planner" class="module">
+            <h2>Daily Schedule Planner</h2>
+            <div class="card">
+                <div class="flex-between" style="border-bottom: 2px solid var(--border); padding-bottom: 10px; margin-bottom: 20px;">
+                    <div class="day-tabs">
+                        <input type="week" id="weekSelector" onchange="changePlannerWeek(this.value)" style="padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); color: var(--accent); font-weight: bold; background: var(--background); cursor: pointer;" title="Select Week">
+                        
+                        <button class="day-tab-btn active" id="tab_Mon" onclick="renderPlanner('Mon', this)">Monday</button>
+                        <button class="day-tab-btn" id="tab_Tue" onclick="renderPlanner('Tue', this)">Tuesday</button>
+                        <button class="day-tab-btn" id="tab_Wed" onclick="renderPlanner('Wed', this)">Wednesday</button>
+                        <button class="day-tab-btn" id="tab_Thu" onclick="renderPlanner('Thu', this)">Thursday</button>
+                        <button class="day-tab-btn" id="tab_Fri" onclick="renderPlanner('Fri', this)">Friday</button>
+                    </div>
+                    
+                    <!-- Modified Button -->
+                    <button class="btn btn-icon" style="width: auto; padding: 10px 20px; flex-shrink: 0;" onclick="saveAllPlanner(this)" title="Save & Report">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline></svg>
+                        <span>Save & Report</span>
+                    </button>
+                </div>
+                
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                    <div style="font-weight: bold; color: var(--accent);" id="plannerCurrentDayTitle">Viewing: Monday</div>
+                    <!-- Date string attached to week indicator -->
+                    <div style="font-size: 0.9rem; color: var(--text-muted); font-weight: bold;" id="plannerCurrentWeekTitle">Week: Current</div>
+                </div>
+                
+                <div id="plannerContainer">
+                    <!-- Planner rows generated via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- MODULE 3: Weekly Points Collection & Matrix -->
+        <div id="mod2" class="module">
+            <h2>Weekly Points Collection & Matrix</h2>
+            
+            <div class="card">
+                <div class="flex-between" style="margin-bottom: 15px;">
+                    <h3 style="margin: 0;">Activity Tracker (Input times conducted)</h3>
+                    <!-- Hide save button for admin/advisor -->
+                    <button class="btn btn-icon" id="saveMatrixBtn" style="width: auto; padding: 10px 20px;" onclick="triggerReport('matrix')" title="Save & Report Matrix">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline></svg>
+                        <span>Save & Report</span>
+                    </button>
+                </div>
+                <div style="overflow-x: auto;">
+                    <table id="matrixTable">
+                        <thead>
+                            <tr>
+                                <th style="text-align: left;">Activity</th>
+                                <th>Pts</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th>
+                                <th>Activity Total</th>
+                            </tr>
+                        </thead>
+                        <tbody id="matrixBody"></tbody>
+                        <tfoot>
+                            <tr style="background: #f8fafc; font-weight: bold;">
+                                <td colspan="2" style="text-align: right;">Daily Total Points:</td>
+                                <td><span id="day_Mon" class="day-total points-red">0</span></td>
+                                <td><span id="day_Tue" class="day-total points-red">0</span></td>
+                                <td><span id="day_Wed" class="day-total points-red">0</span></td>
+                                <td><span id="day_Thu" class="day-total points-red">0</span></td>
+                                <td><span id="day_Fri" class="day-total points-red">0</span></td>
+                                <td><span id="day_Sat" class="day-total points-red">0</span></td>
+                                <td><span id="day_Sun" class="day-total points-red">0</span></td>
+                                <td style="color: var(--accent); font-size: 1.1rem;" id="weekTotalPoints">0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            <div class="grid grid-2" style="align-items: stretch; margin-bottom: 25px;">
+                <div class="card equal-height-card">
+                    <h3 style="margin-top: 0; margin-bottom: 15px;">Weekly Recruiting Activity</h3>
+                    <div class="grid grid-2" style="margin-bottom: 15px;">
+                        <div class="form-group"><label>Join BYB (ppl)</label><input type="number" class="rec-input" id="rec_byb" value="0" oninput="updateDashboard()"></div>
+                        <div class="form-group"><label>Join Training (ppl)</label><input type="number" class="rec-input" id="rec_training" value="0" oninput="updateDashboard()"></div>
+                    </div>
+                    <div class="chart-container" style="height: 120px; display: flex; justify-content: center;">
+                        <canvas id="recruitingChart" style="max-height: 120px;"></canvas>
+                    </div>
+                </div>
+                
+                <div class="card equal-height-card">
+                    <h3 style="margin-top: 0; margin-bottom: 15px;">Weekly Growth Dashboard</h3>
+                    <div style="display: flex; flex-direction: column; gap: 15px; flex: 1; justify-content: center;">
+                        <div style="display: flex; gap: 15px;">
+                            <div class="stat-card" style="flex: 1;">
+                                <div style="font-size: 0.85rem; color: var(--text-muted);">Presentations</div>
+                                <div class="stat-value" id="dashGrowthPres">0</div>
+                            </div>
+                            <div class="stat-card" style="flex: 1;">
+                                <div style="font-size: 0.85rem; color: var(--text-muted);">Cases Closed</div>
+                                <div class="stat-value" id="dashGrowthClose">0</div>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div style="font-size: 0.85rem; color: var(--text-muted);">Success Ratio (Closed / Presentation)</div>
+                            <div class="stat-value" id="dashGrowthRatio" style="color: var(--accent);">0%</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="flex-between" style="margin-bottom: 15px;">
+                    <h3 style="margin: 0;">Follow Up Particular List</h3>
+                    <button class="btn btn-icon" style="width: auto; padding: 10px 20px;" onclick="triggerReport('followups')" title="Save & Report Follow Ups">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline></svg>
+                        <span>Save & Report</span>
+                    </button>
+                </div>
+                <form id="followUpForm" class="grid grid-3" onsubmit="addFollowUp(event)" style="align-items: end;">
+                    <div class="form-group"><label>Client Name</label><input type="text" id="fu_client" required></div>
+                    <div class="form-group"><label>Date</label><input type="date" id="fu_date" required></div>
+                    <div class="form-group"><label>Particular / Remarks</label><input type="text" id="fu_particular" required></div>
+                    <div class="form-group" style="grid-column: span 3; align-items: flex-end;"><button type="submit" class="btn">Add Follow Up</button></div>
+                </form>
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead><tr><th>No.</th><th>Client</th><th>Date</th><th>Particulars</th></tr></thead>
+                        <tbody id="followUpTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3 style="margin-top:0;">Leader Comment</h3>
+                <textarea id="leaderNotes" rows="4" placeholder="Manager comments go here..."></textarea>
+            </div>
+        </div>
+
+        <!-- MODULE 4: Monthly Dashboard & Policies -->
+        <div id="mod3" class="module">
+            <h2>Monthly Policies & Performance Dashboard</h2>
+            
+            <div class="card">
+                <div class="flex-between" style="margin-bottom: 15px;">
+                    <h3 style="margin: 0;">Monthly Policies Record</h3>
+                    <button class="btn btn-icon" style="width: auto; padding: 10px 20px;" onclick="triggerReport('policies')" title="Save & Report Policies">
+                        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline></svg>
+                        <span>Save & Report</span>
+                    </button>
+                </div>
+                <form class="grid grid-4" id="policyForm" onsubmit="addPolicy(event)" style="margin-bottom: 15px; align-items: end;">
+                    <div class="form-group"><label>Date</label><input type="date" id="pol_date" required></div>
+                    <div class="form-group"><label>Client Name</label><input type="text" id="pol_name" required></div>
+                    <div class="form-group"><label>Type of Plan</label><input type="text" id="pol_plan" required></div>
+                    <div class="form-group"><label>Mode (Payment)</label><select id="pol_mode"><option>Cash</option><option>Credit Card</option><option>Online Transfer</option></select></div>
+                    
+                    <div class="form-group"><label>FYP/TPC (RM)</label><input type="number" id="pol_fyp" required></div>
+                    <div class="form-group"><label>PTPC (RM)</label><input type="number" id="pol_ptpc" required></div>
+                    <div class="form-group"><label>FYC (RM)</label><input type="number" id="pol_fyc" required></div>
+                    <div class="form-group" style="align-items: flex-end;"><button type="submit" class="btn" style="width: 100%;">Add Policy</button></div>
+                </form>
+                <div style="overflow-x: auto;">
+                    <table>
+                        <thead><tr><th>Date</th><th>Client Name</th><th>Type of Plan</th><th>Mode</th><th>FYP/TPC</th><th>PTPC</th><th>FYC</th></tr></thead>
+                        <tbody id="policyTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Financial Targets</h3>
+                <div class="grid grid-4">
+                    <div class="form-group"><label>Monthly FYC Target (RM)</label><input type="number" id="targetFyc" value="10000" oninput="updateDashboard()"></div>
+                    <div class="form-group"><label>Actual FYC Achieved (RM)</label><input type="number" id="actualFyc" value="0" oninput="updateDashboard()"></div>
+                    <div class="form-group">
+                        <label>Difference (Shortfall / Surplus)</label>
+                        <input type="text" id="fycDiff" readonly style="font-weight: bold; background: #f8fafc;">
+                    </div>
+                    <div class="form-group">
+                        <label>Weekly Closing Ratio</label>
+                        <input type="text" id="dashRatio" readonly style="font-weight: bold; color: var(--accent); background: #f8fafc;">
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-2">
+                <div class="card">
+                    <h3>Target vs Actual (FYC)</h3>
+                    <div class="chart-container"><canvas id="fycChart"></canvas></div>
+                </div>
+                <div class="card">
+                    <h3>Weekly Activity Breakdown</h3>
+                    <div class="chart-container"><canvas id="activityChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --- State Management Configuration ---
+        let currentUserRole = '';
+        let currentPlannerWeek = ''; 
+        let currentPlannerDay = 'Mon';
+        
+        let isSystemDirty = false; // Tracks unsaved changes
+
+        let mockDB = {
+            self: { prospects: [], policies: [], matrixData: {}, plannerData: {}, followUps: [], leaderNotes: "" },
+            adv1: { prospects: [], policies: [], matrixData: {}, plannerData: {}, followUps: [], leaderNotes: "Review basic presentation flow." },
+            adv2: { prospects: [], policies: [], matrixData: {}, plannerData: {}, followUps: [], leaderNotes: "Excellent closing numbers." }
+        };
+        let appData = mockDB.self;
+
+        const activitiesList = [
+            { id: 'make_apt', name: 'Making Appointment', pts: 0 },
+            { id: 'apt', name: 'Appointment', pts: 1 },
+            { id: 'approach', name: 'Approach', pts: 2 },
+            { id: 'pres', name: 'Presentation', pts: 3 },
+            { id: 'follow', name: 'Follow Up', pts: 0 },
+            { id: 'close', name: 'Case Closed', pts: 4 },
+            { id: 'ref', name: 'Referral', pts: 2 },
+            { id: 'serv', name: 'Service', pts: 1 },
+            { id: 'reg_con', name: 'Regular Contact', pts: 0 },
+            { id: 'rec_app', name: 'Recruiting Approach', pts: 0 }
+        ];
+        
+        const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        
+        const plannerHours = [
+            '08:00 AM', '09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM',
+            '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM',
+            '07:00 PM', '08:00 PM', '09:00 PM', '10:00 PM', '11:00 PM', '12:00 AM'
+        ];
+        
+        const plannerActivities = [
+            { code: '', label: 'Select Activity...' },
+            { code: 'A', label: 'A - Approach' },
+            { code: 'P', label: 'P - Presentation' },
+            { code: 'F', label: 'F - Follow Up' },
+            { code: 'C', label: 'C - Close File' },
+            { code: 'R', label: 'R - Referral' },
+            { code: 'S', label: 'S - Service' },
+            { code: 'RC', label: 'RC - Regular Connect' },
+            { code: 'RA', label: 'RA - Recruiting Approach' }
+        ];
+
+        let fycChartInst = null, actChartInst = null, recChartInst = null;
+
+        // Auto-save detection
+        document.body.addEventListener('input', () => { isSystemDirty = true; });
+        document.body.addEventListener('change', () => { isSystemDirty = true; });
+        window.addEventListener('beforeunload', (e) => {
+            if(isSystemDirty) {
+                e.preventDefault();
+                e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
+            }
+        });
+
+        // Date calculation for UI
+        function getWeekDateRange(weekStr) {
+            if(!weekStr) return "";
+            const parts = weekStr.split('-W');
+            const year = parseInt(parts[0]);
+            const week = parseInt(parts[1]);
+            
+            const simple = new Date(year, 0, 1 + (week - 1) * 7);
+            const dow = simple.getDay();
+            const ISOweekStart = simple;
+            if (dow <= 4) ISOweekStart.setDate(simple.getDate() - simple.getDay() + 1);
+            else ISOweekStart.setDate(simple.getDate() + 8 - simple.getDay());
+            
+            const ISOweekEnd = new Date(ISOweekStart);
+            ISOweekEnd.setDate(ISOweekStart.getDate() + 6);
+            
+            const options = { day: 'numeric', month: 'short' };
+            return `(${ISOweekStart.toLocaleDateString('en-GB', options)} - ${ISOweekEnd.toLocaleDateString('en-GB', options)})`;
+        }
+
+        window.onload = () => {
+            const now = new Date();
+            const year = now.getFullYear();
+            const weekNumber = Math.ceil(Math.floor((now - new Date(year, 0, 1)) / (24 * 60 * 60 * 1000)) / 7);
+            currentPlannerWeek = `${year}-W${weekNumber.toString().padStart(2, '0')}`;
+            document.getElementById('weekSelector').value = currentPlannerWeek;
+        };
+
+        // --- Authentication Routing ---
+        function handleLogin(e) {
+            e.preventDefault();
+            const agency = document.getElementById('loginAgency').value;
+            const user = document.getElementById('loginUsername').value;
+            currentUserRole = document.getElementById('loginRole').value;
+            
+            document.getElementById('loginOverlay').style.display = 'none';
+            const roleNames = { manager: 'Manager', admin: 'Admin', advisor: 'Advisor' };
+            
+            document.getElementById('lblAgency').innerText = agency;
+            document.getElementById('lblUser').innerText = user;
+            document.getElementById('lblRole').innerText = roleNames[currentUserRole];
+            
+            if(currentUserRole === 'manager') {
+                document.getElementById('managerTools').style.display = 'block';
+            }
+            
+            applyPermissions();
+            refreshAllViews();
+            isSystemDirty = false;
+        }
+
+        function loadMockUser(userKey) {
+            appData = mockDB[userKey];
+            applyPermissions();
+            document.getElementById('leaderNotes').value = appData.leaderNotes || "";
+            refreshAllViews();
+        }
+
+        function refreshAllViews() {
+            renderProspects();
+            initMatrix();
+            renderPlanner(currentPlannerDay, document.querySelector('.day-tab-btn.active') || document.getElementById('tab_Mon')); 
+            renderFollowUps();
+            renderPolicies();
+            updateDashboard();
+        }
+
+        function logout() {
+            document.getElementById('loginOverlay').style.display = 'flex';
+            document.getElementById('loginForm').reset();
+            document.getElementById('managerTools').style.display = 'none';
+            currentUserRole = '';
+            appData = mockDB.self; 
+            isSystemDirty = false;
+        }
+
+        function applyPermissions() {
+            document.querySelectorAll('input, select, textarea, button').forEach(el => el.disabled = false);
+            const isViewingOther = document.getElementById('mockUserSelect') && document.getElementById('mockUserSelect').value !== 'self';
+            
+            // Hide save/report matrix button for advisor and admin
+            const matrixBtn = document.getElementById('saveMatrixBtn');
+            if(matrixBtn) {
+                if(currentUserRole === 'advisor' || currentUserRole === 'admin') matrixBtn.style.display = 'none';
+                else matrixBtn.style.display = 'inline-flex';
+            }
+
+            if (currentUserRole === 'admin') {
+                document.querySelectorAll('.content input, .content select, .content textarea, .content button').forEach(el => {
+                    if(!el.classList.contains('nav-btn') && !el.classList.contains('day-tab-btn') && el.id !== 'weekSelector' && el.innerText !== 'Close Report') {
+                        el.disabled = true;
+                    }
+                });
+            } else if (currentUserRole === 'advisor') {
+                document.getElementById('leaderNotes').disabled = true;
+            } else if (currentUserRole === 'manager' && isViewingOther) {
+                document.querySelectorAll('.content input, .content select, .content textarea, .content button').forEach(el => {
+                    if(!el.classList.contains('nav-btn') && !el.classList.contains('day-tab-btn') && el.id !== 'weekSelector' && el.id !== 'leaderNotes' && el.innerText !== 'Close Report') {
+                        el.disabled = true;
+                    }
+                });
+                document.getElementById('leaderNotes').disabled = false;
+            }
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.module').forEach(mod => mod.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            event.currentTarget.classList.add('active');
+            
+            setTimeout(() => { updateDashboard(); }, 50);
+        }
+
+        // --- Module 1: Project 100 Engine ---
+        function addProspect(e) {
+            e.preventDefault();
+            appData.prospects.push({
+                title: document.getElementById('p_title').value,
+                name: document.getElementById('p_name').value,
+                code: document.getElementById('p_code').value,
+                tel: document.getElementById('p_tel').value,
+                source: document.getElementById('p_source').value,
+                age: document.getElementById('p_age').value,
+                marital: document.getElementById('p_marital').value,
+                occ: document.getElementById('p_occ').value,
+                income: document.getElementById('p_income').value,
+                known: document.getElementById('p_known').value,
+                close: document.getElementById('p_close').value,
+                potential: document.getElementById('p_potential').value
+            });
+            document.getElementById('prospectForm').reset();
+            renderProspects();
+        }
+
+        function renderProspects() {
+            const tbody = document.getElementById('prospectTableBody');
+            tbody.innerHTML = '';
+            if(!appData.prospects) return;
+            appData.prospects.forEach((p, i) => {
+                const rowClass = p.potential === 'High' ? 'class="row-high-potential"' : '';
+                tbody.innerHTML += `<tr ${rowClass}>
+                    <td>${i + 1}</td><td>${p.title} ${p.name}</td><td>${p.code} ${p.tel}</td><td>${p.source}</td>
+                    <td>${p.age}</td><td>${p.marital}</td><td>${p.occ}</td><td>${p.income}</td>
+                    <td>${p.known}</td><td>${p.close}</td><td><strong>${p.potential}</strong></td>
+                </tr>`;
+            });
+        }
+
+        // --- Module 2: Daily Schedule Engine ---
+        function changePlannerWeek(weekStr) {
+            currentPlannerWeek = weekStr;
+            document.getElementById('plannerCurrentWeekTitle').innerText = `Week: ${weekStr} ${getWeekDateRange(weekStr)}`;
+            renderPlanner(currentPlannerDay, document.querySelector('.day-tab-btn.active'));
+        }
+
+        function renderPlanner(day, btnElement) {
+            currentPlannerDay = day;
+            document.querySelectorAll('.day-tab-btn').forEach(btn => btn.classList.remove('active'));
+            if(btnElement) btnElement.classList.add('active');
+            
+            document.getElementById('plannerCurrentDayTitle').innerText = `Viewing: ${day}`;
+            document.getElementById('plannerCurrentWeekTitle').innerText = `Week: ${currentPlannerWeek} ${getWeekDateRange(currentPlannerWeek)}`;
+            
+            const container = document.getElementById('plannerContainer');
+            container.innerHTML = ''; 
+
+            let actOptionsHTML = plannerActivities.map(a => `<option value="${a.code}">${a.label}</option>`).join('');
+            const isViewingOther = document.getElementById('mockUserSelect') && document.getElementById('mockUserSelect').value !== 'self';
+            const disabledStr = (currentUserRole === 'admin' || (currentUserRole === 'manager' && isViewingOther)) ? 'disabled' : '';
+
+            plannerHours.forEach((hour, index) => {
+                const actKey = `${currentPlannerWeek}_${day}_act_${index}`;
+                const remKey = `${currentPlannerWeek}_${day}_rem_${index}`;
+                
+                const savedAct = appData.plannerData[actKey] || '';
+                const savedRem = appData.plannerData[remKey] || '';
+
+                const row = document.createElement('div');
+                row.className = 'planner-row';
+                
+                row.innerHTML = `
+                    <div class="time-label">${hour}</div>
+                    <div><select id="${actKey}" style="width: 100%;" ${disabledStr}>${actOptionsHTML}</select></div>
+                    <div><input type="text" id="${remKey}" placeholder="Remarks..." value="${savedRem}" style="width: 100%;" ${disabledStr}></div>
+                `;
+                container.appendChild(row);
+                document.getElementById(actKey).value = savedAct;
+            });
+        }
+
+        function saveAllPlanner(btnEl) {
+            // Save current form fields dynamically
+            plannerHours.forEach((hour, index) => {
+                const actKey = `${currentPlannerWeek}_${currentPlannerDay}_act_${index}`;
+                const remKey = `${currentPlannerWeek}_${currentPlannerDay}_rem_${index}`;
+                appData.plannerData[actKey] = document.getElementById(actKey).value;
+                appData.plannerData[remKey] = document.getElementById(remKey).value;
+            });
+            
+            isSystemDirty = false; // Mark state clean
+            if(btnEl) {
+                btnEl.classList.add('save-success');
+                setTimeout(() => { btnEl.classList.remove('save-success'); triggerReport('planner'); }, 800);
+            } else {
+                triggerReport('planner');
+            }
+        }
+
+        // --- Module 3: Matrix Setup ---
+        function initMatrix() {
+            const tbody = document.getElementById('matrixBody');
+            tbody.innerHTML = '';
+            const isViewingOther = document.getElementById('mockUserSelect') && document.getElementById('mockUserSelect').value !== 'self';
+            
+            activitiesList.forEach(act => {
+                let row = `<tr><td style="text-align:left;">${act.name}</td><td>${act.pts}</td>`;
+                days.forEach(day => {
+                    const key = `${act.id}_${day}`;
+                    appData.matrixData[key] = appData.matrixData[key] || 0;
+                    row += `<td><input type="number" min="0" class="matrix-input" id="${key}" value="${appData.matrixData[key]}" oninput="calculateMatrix()"></td>`;
+                });
+                row += `<td style="font-weight:bold;" id="row_total_${act.id}">0</td></tr>`;
+                tbody.innerHTML += row;
+            });
+            
+            if(currentUserRole === 'admin' || (currentUserRole === 'manager' && isViewingOther)) {
+                document.querySelectorAll('.matrix-input').forEach(el => el.disabled = true);
+            }
+            calculateMatrix();
+        }
+
+        function calculateMatrix() {
+            let weeklyTotalPts = 0;
+            let dailyTotals = { Mon:0, Tue:0, Wed:0, Thu:0, Fri:0, Sat:0, Sun:0 };
+            let totalPres = 0;
+            let totalClose = 0;
+
+            activitiesList.forEach(act => {
+                let actCount = 0;
+                days.forEach(day => {
+                    const el = document.getElementById(`${act.id}_${day}`);
+                    if(!el) return;
+                    const count = parseInt(el.value) || 0;
+                    
+                    appData.matrixData[`${act.id}_${day}`] = count; 
+                    actCount += count;
+                    dailyTotals[day] += (count * act.pts);
+
+                    if (act.id === 'pres') totalPres += count;
+                    if (act.id === 'close') totalClose += count;
+                });
+                const totalCell = document.getElementById(`row_total_${act.id}`);
+                if(totalCell) totalCell.innerText = (actCount * act.pts);
+            });
+
+            days.forEach(day => {
+                const dayPts = dailyTotals[day];
+                const badge = document.getElementById(`day_${day}`);
+                if(!badge) return;
+                badge.innerText = dayPts;
+                weeklyTotalPts += dayPts;
+                badge.className = dayPts >= 20 ? 'day-total points-green' : 'day-total points-red';
+            });
+
+            const totalField = document.getElementById('weekTotalPoints');
+            if(totalField) totalField.innerText = weeklyTotalPts;
+            
+            let ratio = totalPres > 0 ? ((totalClose / totalPres) * 100).toFixed(1) : 0;
+            
+            document.getElementById('dashGrowthPres').innerText = totalPres;
+            document.getElementById('dashGrowthClose').innerText = totalClose;
+            document.getElementById('dashGrowthRatio').innerText = `${ratio}%`;
+            document.getElementById('dashRatio').value = `${ratio}%`;
+        }
+
+        function addFollowUp(e) {
+            e.preventDefault();
+            if(!appData.followUps) appData.followUps = [];
+            appData.followUps.push({
+                client: document.getElementById('fu_client').value,
+                date: document.getElementById('fu_date').value,
+                particular: document.getElementById('fu_particular').value,
+            });
+            document.getElementById('followUpForm').reset();
+            renderFollowUps();
+        }
+
+        function renderFollowUps() {
+            const tbody = document.getElementById('followUpTableBody');
+            tbody.innerHTML = '';
+            if(!appData.followUps) return;
+            appData.followUps.forEach((fu, i) => {
+                tbody.innerHTML += `<tr><td>${i + 1}</td><td><strong>${fu.client}</strong></td><td>${fu.date}</td><td>${fu.particular}</td></tr>`;
+            });
+        }
+
+        // --- Module 4: Financial Processing ---
+        function addPolicy(e) {
+            e.preventDefault();
+            appData.policies.push({
+                date: document.getElementById('pol_date').value,
+                name: document.getElementById('pol_name').value, 
+                plan: document.getElementById('pol_plan').value,
+                mode: document.getElementById('pol_mode').value,
+                fyp: parseFloat(document.getElementById('pol_fyp').value) || 0,
+                ptpc: parseFloat(document.getElementById('pol_ptpc').value) || 0,
+                fyc: parseFloat(document.getElementById('pol_fyc').value) || 0
+            });
+            document.getElementById('policyForm').reset();
+            renderPolicies();
+        }
+
+        function renderPolicies() {
+            const tbody = document.getElementById('policyTableBody');
+            tbody.innerHTML = '';
+            let totalActualFyc = 0; 
+            if(!appData.policies) return;
+            
+            appData.policies.forEach(p => {
+                totalActualFyc += p.fyc;
+                tbody.innerHTML += `<tr>
+                    <td>${p.date}</td><td><strong>${p.name}</strong></td><td>${p.plan}</td><td>${p.mode}</td>
+                    <td>${p.fyp.toFixed(2)}</td><td>${p.ptpc.toFixed(2)}</td><td>${p.fyc.toFixed(2)}</td>
+                </tr>`;
+            });
+
+            if (currentUserRole !== 'admin') {
+                document.getElementById('actualFyc').value = totalActualFyc.toFixed(2);
+                updateDashboard();
+            }
+        }
+
+        // --- Unified Report Generation Engine ---
+        function triggerReport(type) {
+            // Save state clean
+            isSystemDirty = false;
+            
+            let title = "", htmlContent = "", csvHeader = "", csvRows = [];
+            
+            if(type === 'prospects') {
+                title = "Project 100 Summary Report";
+                let highCount = appData.prospects.filter(p => p.potential === 'High').length;
+                htmlContent = `<p><strong>Total Registered Leads:</strong> ${appData.prospects.length}</p>`;
+                htmlContent += `<p><strong>High Potential Leads (Highlighted):</strong> ${highCount}</p><hr><table>`;
+                htmlContent += `<thead><tr><th>Name</th><th>Phone</th><th>Occupation</th><th>Potential</th></tr></thead><tbody>`;
+                
+                csvHeader = "Name,Phone,Occupation,Potential\n";
+                appData.prospects.forEach(p => {
+                    htmlContent += `<tr><td>${p.name}</td><td>${p.code}${p.tel}</td><td>${p.occ}</td><td>${p.potential}</td></tr>`;
+                    csvRows.push(`"${p.name}","${p.code}${p.tel}","${p.occ}","${p.potential}"`);
+                });
+                htmlContent += "</tbody></table>";
+            }
+            else if(type === 'planner') {
+                title = `Daily Schedule Report - ${currentPlannerDay}`;
+                htmlContent = `<p><strong>Week Target Window:</strong> ${currentPlannerWeek} | <strong>Day:</strong> ${currentPlannerDay}</p><ul>`;
+                csvHeader = "Time,Activity,Remarks\n";
+                
+                plannerHours.forEach((hour, idx) => {
+                    let actVal = appData.plannerData[`${currentPlannerWeek}_${currentPlannerDay}_act_${idx}`] || '';
+                    let remVal = appData.plannerData[`${currentPlannerWeek}_${currentPlannerDay}_rem_${idx}`] || '';
+                    if(actVal || remVal) {
+                        let lbl = plannerActivities.find(a => a.code === actVal)?.label || 'Unscheduled';
+                        htmlContent += `<li style="padding-bottom:5px;"><strong>${hour}</strong>: ${lbl} (${remVal || 'No notes'})</li>`;
+                        csvRows.push(`"${hour}","${lbl}","${remVal}"`);
+                    }
+                });
+                htmlContent += "</ul>";
+            }
+            else if(type === 'matrix') {
+                title = "Weekly Points Collection Tally";
+                htmlContent = `<p><strong>Total Weekly Accumulated Effort:</strong> ${document.getElementById('weekTotalPoints').innerText} points</p><table>`;
+                htmlContent += `<thead><tr><th>Activity Type</th><th>Total Score Weight</th></tr></thead><tbody>`;
+                csvHeader = "Activity Type,Accumulated Score\n";
+                
+                activitiesList.forEach(act => {
+                    let rowVal = document.getElementById(`row_total_${act.id}`)?.innerText || '0';
+                    htmlContent += `<tr><td>${act.name}</td><td>${rowVal}</td></tr>`;
+                    csvRows.push(`"${act.name}","${rowVal}"`);
+                });
+                htmlContent += "</tbody></table>";
+            }
+            else if(type === 'followups') {
+                title = "Pending Client Follow-up Matrix";
+                htmlContent = `<table><thead><tr><th>Client Name</th><th>Due Date</th><th>Particulars</th></tr></thead><tbody>`;
+                csvHeader = "Client Name,Due Date,Particulars\n";
+                
+                if(appData.followUps) {
+                    appData.followUps.forEach(fu => {
+                        htmlContent += `<tr><td>${fu.client}</td><td>${fu.date}</td><td>${fu.particular}</td></tr>`;
+                        csvRows.push(`"${fu.client}","${fu.date}","${fu.particular}"`);
+                    });
+                }
+                htmlContent += "</tbody></table>";
+            }
+            else if(type === 'policies') {
+                title = "Monthly Policies Record";
+                htmlContent = `<table><thead><tr><th>Date</th><th>Client Name</th><th>Plan</th><th>Mode</th><th>FYP/TPC</th><th>PTPC</th><th>FYC</th></tr></thead><tbody>`;
+                csvHeader = "Date,Client Name,Plan,Mode,FYP/TPC,PTPC,FYC\n";
+                if(appData.policies) {
+                    appData.policies.forEach(p => {
+                        htmlContent += `<tr><td>${p.date}</td><td>${p.name}</td><td>${p.plan}</td><td>${p.mode}</td><td>${p.fyp}</td><td>${p.ptpc}</td><td>${p.fyc}</td></tr>`;
+                        csvRows.push(`"${p.date}","${p.name}","${p.plan}","${p.mode}","${p.fyp}","${p.ptpc}","${p.fyc}"`);
+                    });
+                }
+                htmlContent += "</tbody></table>";
+            }
+
+            document.getElementById('reportTitle').innerText = title;
+            document.getElementById('reportBody').innerHTML = csvRows.length > 0 ? htmlContent : `<p style='color:var(--text-muted);'>No valid system tracking metrics recorded to populate layout variables.</p>`;
+            
+            document.getElementById('printReportBtn').onclick = () => {
+                const printWindow = window.open('', '_blank');
+                printWindow.document.write(`<html><head><title>${title}</title><style>body{font-family:sans-serif;padding:30px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #ddd;padding:8px;text-align:left;}th{background:#f4f4f4;}</style></head><body><h2>${title}</h2>${htmlContent}</body></html>`);
+                printWindow.document.close(); printWindow.print();
+            };
+
+            document.getElementById('exportReportBtn').onclick = () => {
+                let csvString = "data:text/csv;charset=utf-8," + csvHeader + csvRows.join("\n");
+                const link = document.createElement("a");
+                link.setAttribute("href", encodeURI(csvString));
+                link.setAttribute("download", `${type}_export.csv`);
+                document.body.appendChild(link); link.click(); document.body.removeChild(link);
+            };
+
+            document.getElementById('reportModal').style.display = 'flex';
+        }
+
+        // --- Core Metric Visualization Engine ---
+        function updateDashboard() {
+            const target = parseFloat(document.getElementById('targetFyc').value) || 0;
+            const actual = parseFloat(document.getElementById('actualFyc').value) || 0;
+            const diff = actual - target;
+            
+            const diffEl = document.getElementById('fycDiff');
+            diffEl.value = `RM ${diff.toFixed(2)}`;
+            diffEl.style.color = diff >= 0 ? 'var(--success-text)' : 'var(--danger-text)';
+
+            const ctxRec = document.getElementById('recruitingChart').getContext('2d');
+            if(recChartInst) recChartInst.destroy();
+            
+            const byb = parseInt(document.getElementById('rec_byb').value) || 0;
+            const training = parseInt(document.getElementById('rec_training').value) || 0;
+            const recData = (byb === 0 && training === 0) ? [1] : [byb, training];
+            const recColors = (byb === 0 && training === 0) ? ['#e2e8f0'] : ['#3b82f6', '#10b981'];
+
+            recChartInst = new Chart(ctxRec, {
+                type: 'doughnut',
+                data: { labels: ['BYB', 'Training'], datasets: [{ data: recData, backgroundColor: recColors }] },
+                options: { responsive: true, maintainAspectRatio: false, rotation: -90, circumference: 180, plugins: { legend: { position: 'bottom' } } }
+            });
+
+            const ctxFYC = document.getElementById('fycChart').getContext('2d');
+            if(fycChartInst) fycChartInst.destroy();
+            
+            fycChartInst = new Chart(ctxFYC, {
+                type: 'bar',
+                data: {
+                    labels: ['Monthly FYC Performance'],
+                    datasets: [
+                        { label: 'Target Structure', data: [target], backgroundColor: '#e2e8f0' },
+                        { label: 'Actual Cleared', data: [actual], backgroundColor: '#3b82f6' }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+
+            const ctxAct = document.getElementById('activityChart').getContext('2d');
+            if(actChartInst) actChartInst.destroy();
+
+            let actLabels = [], actData = [];
+            activitiesList.forEach(act => {
+                let count = 0;
+                days.forEach(day => { count += appData.matrixData[`${act.id}_${day}`] || 0; });
+                if(count > 0) { actLabels.push(act.name); actData.push(count); }
+            });
+
+            actChartInst = new Chart(ctxAct, {
+                type: 'doughnut',
+                data: {
+                    labels: actLabels.length > 0 ? actLabels : ['No Efforts Entered'],
+                    datasets: [{
+                        data: actData.length > 0 ? actData : [1],
+                        backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4']
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+    </script>
+</body>
+</html>
